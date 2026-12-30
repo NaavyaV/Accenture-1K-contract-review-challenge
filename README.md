@@ -32,7 +32,7 @@ All notebooks run in **Google Colab** (a free T4 GPU is enough for DistilRoBERTa
 
 1. **Clone the repository**
    ```bash
-   git clone https://github.com/Break-Through-Tech/Accenture-1K-contract-review-challenge.git
+   git clone https://github.com/NaavyaV/Accenture-1K-contract-review-challenge.git
    cd Accenture-1K-contract-review-challenge
    ```
 2. **Install dependencies**
@@ -49,9 +49,60 @@ All notebooks run in **Google Colab** (a free T4 GPU is enough for DistilRoBERTa
    | 3 | `notebooks/aditi_kamath_splitting_data_part_2.ipynb` | Contract-level train / validation / test splits (seed 42) |
    | 4 | `notebooks/Naavya_Vig_BTT_Accenture_1K_UPDATED.ipynb` | TF-IDF baseline and per-category validation metrics |
    | 5 | `notebooks/Sameeksha_Mehrotra_Class_Imbalance_Optimization_Capstone_2.ipynb` | DistilRoBERTa with standard vs. weighted loss |
-   | 6 | `notebooks/Task3_Risk_Validation.ipynb` | Risk-score validation against advisor rankings (upload `advisor_ranking_sheet.csv` first) |
+   | 6 | `notebooks/Naavya_Vig_GPU_Training_and_Calibration.ipynb` | Longer GPU training, per-category thresholds, held-out test metrics |
+   | 7 | `notebooks/Naavya_Yutika_Risk_Scorer.ipynb` | Rule-based risk score with an explanation for each point added |
+   | 8 | `notebooks/Task3_Risk_Validation.ipynb` | Risk-score validation against advisor rankings (upload `advisor_ranking_sheet.csv` first) |
 
 5. **Trained model (optional).** The fine-tuned checkpoint (`CUAD_Classifier_v1`, with `thresholds.json` and `model_info.json`) is too large for GitHub and lives on the team's shared Google Drive. Request access from the team to run the end-to-end pipeline.
+
+---
+
+## 🗂️ **Repository Structure**
+
+```
+.
+├── README.md                          Project report (this file)
+├── Challenge-Project-Overview.md      Original brief from the challenge advisor
+├── Getting-Started-for-Fellows.md     Program onboarding notes
+├── requirements.txt                   Python dependencies
+├── assets/                            Figures used in this README
+├── data/                              CUAD v1 (510 contracts) and category descriptions; see data/README.md
+├── docs/
+│   └── Task3_Risk_Validation_Writeup.md   Full risk-validation report
+├── notebooks/                         EDA, data preparation, training, risk scoring and validation
+│   ├── advisor_ranking_sheet.csv      32 clauses scored by the advisor
+│   └── class_imbalance_per_category.csv
+└── results/                           Risk-validation metrics, scorer comparison, sensitivity analysis
+```
+
+---
+
+## ▶️ **Usage Examples**
+
+**Load the contracts** (run from the repository root; standard library only):
+
+```python
+import json
+
+with open("data/train_separate_questions.json", encoding="utf-8") as f:
+    contracts = json.load(f)["data"]
+
+print(len(contracts))                       # 408 training contracts
+paragraph = contracts[0]["paragraphs"][0]
+found = sorted({qa["id"].split("__")[-1].rsplit("_", 1)[0] for qa in paragraph["qas"] if qa["answers"]})
+print(contracts[0]["title"], found)         # clause types present in the first contract
+```
+
+**Inspect the published results:**
+
+```python
+import pandas as pd
+
+print(pd.read_csv("notebooks/class_imbalance_per_category.csv").head())
+print(pd.read_csv("results/risk_validation_results.csv").head())
+```
+
+**Train and calibrate the classifier.** Open `notebooks/Naavya_Vig_GPU_Training_and_Calibration.ipynb` in Colab with a GPU runtime and upload the three split files produced by step 3 above (`cuad_train_split.jsonl`, `cuad_val_split.jsonl`, `cuad_test_split.jsonl`). It trains DistilRoBERTa, tunes one threshold per clause type on validation, and scores the held-out test split.
 
 ---
 
@@ -136,6 +187,8 @@ Two rule sets turn detected clauses into Low / Medium / High:
 | `notebooks/Naavya_Vig_BTT_Accenture_1K_UPDATED.ipynb` | Trains the TF-IDF + logistic regression baseline and reports per-category precision, recall and F1, plus false-positive and false-negative analysis |
 | `notebooks/stage_1_michael_katongole,_cuad_distilroberta_capstone_2.py` | DistilRoBERTa fine-tuning script for multi-label clause detection |
 | `notebooks/Sameeksha_Mehrotra_Class_Imbalance_Optimization_Capstone_2.ipynb` | Compares standard vs. weighted BCE; saves per-category metrics to `class_imbalance_per_category.csv` |
+| `notebooks/Naavya_Vig_GPU_Training_and_Calibration.ipynb` | Fine-tunes DistilRoBERTa with mixed precision and capped class weights, calibrates 41 thresholds on validation, and evaluates on the test split |
+| `notebooks/Naavya_Yutika_Risk_Scorer.ipynb` | `RISK_CONFIG` and `calculate_risk`: weighted clauses, missing-clause penalties, high-risk overrides |
 | `notebooks/Task3_Risk_Validation.ipynb` | `score_clause` (text-aware rules) and `score_clause_team` (`RISK_CONFIG`); agreement metrics, sensitivity analysis and error analysis vs. advisor scores |
 | `notebooks/advisor_ranking_sheet.csv` | 32 test-split clause excerpts with the advisor's 1–5 risk scores and notes |
 
@@ -160,7 +213,19 @@ Two rule sets turn detected clauses into Low / Medium / High:
 
 *Figure 3. With standard loss, DistilRoBERTa scored zero on every less-common and rare clause type. Weighting raised mean F1 in all three groups and cut zero-score types from 37 to 7. The tradeoff is more false positives (lower precision).*
 
-### 3. Risk scoring vs. expert judgment
+### 3. Longer training and calibration improved the transformer
+
+A separate GPU run by Naavya Vig (`notebooks/Naavya_Vig_GPU_Training_and_Calibration.ipynb`) trained DistilRoBERTa for longer and tuned one threshold per clause type on validation.
+
+| DistilRoBERTa | Split | Macro-F1 | Micro-F1 | Types detected |
+|---|---|---|---|---|
+| One global threshold | Validation | 27.7% | 56.1% | 19 / 41 |
+| Per-category thresholds | Validation | 39.7% | 63.1% | 28 / 41 |
+| **Per-category thresholds** | **Held-out test** | **36.4%** | **61.9%** | **26 / 41** |
+
+The validation scores are optimistic because the thresholds were tuned on that split; the test row is the fair estimate (precision 66.0%, recall 58.3%). TF-IDF was not scored on the test split, so this is not a direct comparison with section 1. No contract is shared between splits, though 7 identical passages of text appear in both train and test.
+
+### 4. Risk scoring vs. expert judgment
 
 Our Accenture advisor scored 32 clauses (from contracts the model never trained on) from 1 to 5. He rated 15 High, 4 Medium and 13 Low.
 
@@ -196,7 +261,7 @@ Full results and per-item error analysis are in `results/` and `docs/Task3_Risk_
 
 ## 🚀 **Next Steps**
 
-- **Validate the comparison:** train DistilRoBERTa longer, tune per-category thresholds, and evaluate both models on the held-out test split.
+- **Validate the comparison:** train DistilRoBERTa longer, tune per-category thresholds, and evaluate both models on the held-out test split. The calibrated DistilRoBERTa run above covers the transformer half; TF-IDF still needs a test-split score.
 - **Improve rare clause types:** try focal loss, oversampling, or a legal-domain model such as Legal-BERT.
 - **Calibrate risk with reviewers:** make missing-clause risk depend on contract type, add the rules our advisor's notes point to, lower the High cutoff (about 55), and test on new expert-scored clauses.
 - **Fix and rerun the pipeline:** use a single scorer, CUAD's exact category names and calibrated thresholds, run on the test split, and report contract-level triage metrics.

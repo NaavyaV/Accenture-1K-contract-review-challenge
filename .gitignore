@@ -1,1 +1,24 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
 
+# Jupyter
+.ipynb_checkpoints/
+
+# Environment and secrets
+.env
+.env.*
+!.env.example
+
+# Generated splits, models and checkpoints
+cuad_*_split.jsonl
+CUAD_Classifier_v1*/
+*.safetensors
+*.pt
+
+# OS and editors
+.DS_Store
+.idea/
+.vscode/
